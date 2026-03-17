@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PATH — Dubai Pedestrian Mapper</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --teal:#2A9D8F;--teal-dark:#1f7a6e;--teal-glow:rgba(42,157,143,0.12);
+  --yellow:#E9C46A;--orange:#E76F51;--green:#52B788;--purple:#9B59B6;--blue:#60b4e8;
+  --bg:#080c0b;--surface:#0f1614;--surface2:#161e1c;--surface3:#1c2825;
+  --border:#1e2e2a;--border2:#243830;--text:#e8f0ee;--muted:#5a7870;--muted2:#3d5a52;
+}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif}
+#app{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+#topbar{flex-shrink:0;height:52px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px;z-index:200}
+#main{flex:1;display:flex;overflow:hidden;min-height:0}
+#sidebar{width:360px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+#map-wrap{flex:1;position:relative;min-width:0;min-height:0;overflow:hidden}
+#map{position:absolute!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100%!important;height:100%!important;z-index:1}
+.logo{font-family:'Bebas Neue',sans-serif;font-size:30px;letter-spacing:4px;color:var(--teal);line-height:1;margin-right:6px}
+.logo-sub{font-family:'DM Mono',monospace;font-size:9px;color:var(--muted);letter-spacing:2px;margin-right:20px}
+.nav-tabs{display:flex;height:100%}
+.nav-tab{height:100%;padding:0 15px;background:none;border:none;color:var(--muted);font-family:'DM Sans',sans-serif;font-size:12px;font-weight:500;cursor:pointer;border-bottom:2px solid transparent;transition:all .2s;white-space:nowrap}
+.nav-tab:hover{color:var(--text)}
+.nav-tab.active{color:var(--teal);border-bottom-color:var(--teal)}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.stat-pill{background:var(--surface2);border:1px solid var(--border);border-radius:20px;padding:4px 12px;font-family:'DM Mono',monospace;font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.stat-pill strong{color:var(--teal);font-weight:500}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.stabs{display:flex;border-bottom:1px solid var(--border);flex-shrink:0}
+.stab{flex:1;padding:11px 0;background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);font-family:'DM Sans',sans-serif;font-size:11px;font-weight:500;cursor:pointer;transition:all .2s;text-transform:uppercase;letter-spacing:.5px}
+.stab:hover{color:var(--text);background:var(--surface2)}
+.stab.active{color:var(--teal);border-bottom-color:var(--teal)}
+.stab-icon{font-size:13px;display:block;margin-bottom:2px}
+.panel{flex:1;overflow-y:auto;display:none;flex-direction:column}
+.panel.active{display:flex}
+.panel::-webkit-scrollbar{width:4px}
+.panel::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+/* leaflet override */
+.leaflet-container{background:#1a2e28!important;font-family:'DM Sans',sans-serif!important}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(0.8) saturate(0.9)}
+.leaflet-marker-pane,.leaflet-popup-pane,.leaflet-overlay-pane{filter:none!important}
+.map-overlay{position:absolute;z-index:400;pointer-events:none}
+.map-legend{bottom:20px;left:20px;background:rgba(8,12,11,.93);border:1px solid var(--border2);border-radius:10px;padding:12px 14px;pointer-events:all}
+.leg-title{font-family:'Bebas Neue',sans-serif;font-size:13px;letter-spacing:1px;color:var(--muted);margin-bottom:8px}
+.leg-row{display:flex;align-items:center;gap:8px;margin-bottom:5px;font-size:11px;color:#7a9a92;cursor:pointer;padding:2px 4px;border-radius:4px;transition:.15s}
+.leg-row:last-child{margin-bottom:0}
+.leg-row:hover{color:var(--text)}
+.leg-row.faded{opacity:.3}
+.leg-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.map-controls{top:12px;right:12px;display:flex;flex-direction:column;gap:6px;pointer-events:all;z-index:500}
+.map-btn{background:rgba(8,12,11,.93);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:11px;font-weight:500;cursor:pointer;transition:.2s}
+.map-btn:hover{border-color:var(--teal);color:var(--teal)}
+.map-btn.active{background:var(--teal);color:#fff;border-color:var(--teal)}
+/* issues */
+.issues-header{padding:14px 16px 8px;flex-shrink:0}
+.issues-title{font-family:'Bebas Neue',sans-serif;font-size:18px;letter-spacing:1px;color:var(--teal)}
+.issues-meta{font-size:11px;color:var(--muted);margin-top:2px}
+.filter-row{display:flex;gap:6px;padding:0 16px 10px;flex-wrap:wrap;flex-shrink:0}
+.filter-btn{padding:4px 10px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;color:var(--muted);font-size:10px;font-family:'DM Mono',monospace;cursor:pointer;transition:.2s}
+.filter-btn:hover,.filter-btn.active{border-color:var(--teal);color:var(--teal)}
+.issue-card{margin:0 12px 8px;padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;cursor:pointer;transition:all .2s;border-left-width:3px}
+.issue-card:hover{background:var(--surface3);transform:translateX(2px)}
+.issue-card.selected{background:var(--surface3);box-shadow:0 0 0 1px var(--teal)}
+.ic-top{display:flex;align-items:flex-start;gap:8px;margin-bottom:5px}
+.ic-type{font-size:12px;font-weight:600;flex:1;color:var(--text)}
+.ic-badge{font-size:9px;padding:2px 7px;border-radius:8px;font-family:'DM Mono',monospace;flex-shrink:0}
+.b-verified{background:#0d2d1f;color:var(--green);border:1px solid #1a4a30}
+.b-pending{background:#2d200a;color:var(--yellow);border:1px solid #4a3010}
+.b-fixed{background:#0a1e2d;color:var(--blue);border:1px solid #103050}
+.ic-loc{font-size:11px;color:var(--muted);margin-bottom:4px}
+.ic-desc{font-size:11px;color:#7a9a92;line-height:1.5}
+.ic-foot{display:flex;align-items:center;gap:10px;margin-top:7px}
+.ic-date{font-size:10px;color:var(--muted2);font-family:'DM Mono',monospace}
+.confirm-count{font-size:10px;color:var(--muted);font-family:'DM Mono',monospace}
+.confirm-count span{color:var(--teal)}
+.ic-actions{display:flex;gap:6px;margin-top:8px}
+.ic-btn{flex:1;padding:5px;background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);font-size:10px;cursor:pointer;transition:.2s}
+.ic-btn:hover{border-color:var(--teal);color:var(--teal)}
+.ic-btn.primary{background:var(--teal);border-color:var(--teal);color:#fff}
+/* popup */
+.leaflet-popup-content-wrapper{background:var(--surface)!important;border:1px solid var(--border2)!important;border-radius:10px!important;box-shadow:0 8px 32px rgba(0,0,0,.7)!important;color:var(--text)!important;font-family:'DM Sans',sans-serif!important}
+.leaflet-popup-tip{background:var(--surface)!important}
+.leaflet-popup-content{margin:14px 16px!important;min-width:210px}
+.popup-type{font-family:'Bebas Neue',sans-serif;font-size:16px;letter-spacing:1px;color:var(--teal);margin-bottom:4px}
+.popup-loc{font-size:11px;color:var(--muted);margin-bottom:6px}
+.popup-desc{font-size:12px;color:#9ab8b0;line-height:1.5;margin-bottom:8px}
+.popup-foot{display:flex;align-items:center;justify-content:space-between;font-size:10px;font-family:'DM Mono',monospace;color:var(--muted);margin-bottom:6px}
+.popup-confirm{width:100%;padding:6px;background:var(--teal);border:none;border-radius:6px;color:#fff;font-size:11px;cursor:pointer}
+/* report form */
+.report-wrap{padding:16px;overflow-y:auto;flex:1}
+.rf-section{font-family:'Bebas Neue',sans-serif;font-size:13px;letter-spacing:1px;color:var(--muted);margin:14px 0 8px}
+.rf-section:first-child{margin-top:0}
+.rf-field{margin-bottom:11px}
+.rf-label{font-size:10px;color:var(--muted);margin-bottom:5px;display:block;text-transform:uppercase;letter-spacing:.8px;font-family:'DM Mono',monospace}
+.rf-input,.rf-select,.rf-textarea{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:12px;padding:8px 12px;outline:none;transition:.2s}
+.rf-input:focus,.rf-select:focus,.rf-textarea:focus{border-color:var(--teal)}
+.rf-select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%235a7870'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
+.rf-textarea{height:70px;resize:none;line-height:1.5}
+.type-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.type-opt{display:flex;align-items:center;gap:7px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;cursor:pointer;font-size:11px;transition:.2s}
+.type-opt.sel{border-color:var(--teal);background:var(--teal-glow);color:var(--teal)}
+.type-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.map-pick-area{background:var(--surface2);border:1px solid var(--border);border-radius:8px;height:160px;position:relative;overflow:hidden}
+#pick-map{height:100%!important;width:100%!important}
+.pick-hint{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:rgba(8,12,11,.9);border:1px solid var(--border2);border-radius:6px;padding:4px 10px;font-size:10px;color:var(--muted);z-index:500;pointer-events:none;white-space:nowrap}
+.submit-btn{width:100%;padding:12px;background:var(--teal);border:none;border-radius:8px;color:#fff;font-family:'Bebas Neue',sans-serif;font-size:18px;letter-spacing:3px;cursor:pointer;margin-top:12px;transition:.2s}
+.submit-btn:hover{background:var(--teal-dark)}
+.success-banner{background:#0a2018;border:1px solid var(--green);border-radius:8px;padding:14px;text-align:center;display:none;margin-top:10px}
+.success-banner.show{display:block}
+.sb-title{font-family:'Bebas Neue',sans-serif;font-size:16px;letter-spacing:2px;color:var(--green)}
+/* overlays */
+.view-overlay{display:none;position:absolute;inset:0;background:var(--bg);overflow-y:auto;z-index:300}
+.ov-inner{max-width:680px;margin:0 auto;padding:24px}
+.ov-title{font-family:'Bebas Neue',sans-serif;font-size:30px;letter-spacing:3px;color:var(--teal);margin-bottom:2px}
+.ov-sub{font-size:11px;color:var(--muted);margin-bottom:20px}
+/* stats */
+.stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:18px}
+.stat-card{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center}
+.stat-n{font-family:'Bebas Neue',sans-serif;font-size:32px;color:var(--teal);line-height:1}
+.stat-l{font-size:10px;color:var(--muted);margin-top:3px;text-transform:uppercase;letter-spacing:.5px;font-family:'DM Mono',monospace}
+.chart-title{font-family:'Bebas Neue',sans-serif;font-size:14px;letter-spacing:1px;color:var(--muted);margin:14px 0 10px}
+.bar-row{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.bar-label{font-size:10px;color:var(--muted);width:110px;text-align:right;flex-shrink:0;font-family:'DM Mono',monospace}
+.bar-wrap{flex:1;background:var(--surface2);border-radius:3px;height:12px;overflow:hidden}
+.bar-fill{height:100%;border-radius:3px;transition:width .6s ease}
+.bar-val{font-size:10px;color:var(--muted2);width:28px;font-family:'DM Mono',monospace}
+.trend-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)}
+.trend-row:last-child{border-bottom:none}
+.trend-hood{font-size:12px;flex:1}
+.trend-n{font-family:'DM Mono',monospace;font-size:11px;color:var(--teal)}
+.trend-badge{font-size:9px;padding:2px 6px;border-radius:8px;font-family:'DM Mono',monospace}
+/* leaderboard */
+.lb-row{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;margin-bottom:7px}
+.lb-rank{font-family:'Bebas Neue',sans-serif;font-size:22px;width:30px;text-align:center;flex-shrink:0}
+.lb-avatar{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:'Bebas Neue',sans-serif;font-size:14px;flex-shrink:0}
+.lb-info{flex:1}
+.lb-name{font-size:13px;font-weight:500}
+.lb-badge-text{font-size:10px;color:var(--muted);font-family:'DM Mono',monospace;margin-top:1px}
+.lb-count{font-family:'DM Mono',monospace;font-size:12px;color:var(--teal);text-align:right}
+.lb-count small{display:block;font-size:9px;color:var(--muted)}
+.badge-legend{margin-top:14px;padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:10px}
+.badge-legend-title{font-family:'Bebas Neue',sans-serif;font-size:13px;letter-spacing:1px;color:var(--muted);margin-bottom:8px}
+.badge-row{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:11px}
+.badge-thresh{font-family:'DM Mono',monospace;font-size:10px;color:var(--muted2);margin-left:auto}
+/* route */
+.route-card{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:10px}
+.route-header{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.route-label{font-family:'Bebas Neue',sans-serif;font-size:16px;letter-spacing:1px}
+.route-tag{font-size:9px;padding:2px 8px;border-radius:8px;font-family:'DM Mono',monospace}
+.route-metrics{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.route-metric{text-align:center;background:var(--surface3);border-radius:6px;padding:6px}
+.rm-val{font-family:'Bebas Neue',sans-serif;font-size:18px}
+.rm-label{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+/* notif */
+#notif{position:fixed;top:60px;right:16px;z-index:9999;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.notif-item{background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:10px 14px;font-size:12px;animation:slideIn .3s ease;box-shadow:0 4px 16px rgba(0,0,0,.5);max-width:280px}
+.notif-item.success{border-color:var(--green);color:var(--green)}
+.notif-item.info{border-color:var(--teal);color:var(--teal)}
+@keyframes slideIn{from{transform:translateX(20px);opacity:0}to{transform:none;opacity:1}}
+@keyframes fadeOut{to{opacity:0}}
+.empty-state{padding:40px 20px;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<div id="app">
+
+<div id="topbar">
+  <div class="logo">PATH</div>
+  <div class="logo-sub">DUBAI PEDESTRIAN MAPPER</div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="setView('map')">Live Map</button>
+    <button class="nav-tab" onclick="setView('stats')">Stats</button>
+    <button class="nav-tab" onclick="setView('route')">Route Finder</button>
+    <button class="nav-tab" onclick="setView('leaders')">Leaderboard</button>
+  </div>
+  <div class="topbar-right">
+    <div class="stat-pill"><div class="live-dot"></div><strong id="t-total">0</strong>&nbsp;reports</div>
+    <div class="stat-pill"><strong id="t-verified">0</strong>&nbsp;verified</div>
+    <div class="stat-pill"><strong id="t-fixed">0</strong>&nbsp;fixed</div>
+  </div>
+</div>
+
+<div id="main">
+  <div id="sidebar">
+    <div class="stabs">
+      <button class="stab active" onclick="setPanel('issues',this)"><span class="stab-icon">⚠</span>Issues</button>
+      <button class="stab" onclick="setPanel('report',this)"><span class="stab-icon">+</span>Report</button>
+    </div>
+    <div class="panel active" id="panel-issues">
+      <div class="issues-header">
+        <div class="issues-title">REPORTED ISSUES</div>
+        <div class="issues-meta" id="issues-count"></div>
+      </div>
+      <div class="filter-row">
+        <button class="filter-btn active" onclick="setFilter('all',this)">All</button>
+        <button class="filter-btn" onclick="setFilter('Broken sidewalk',this)">Broken</button>
+        <button class="filter-btn" onclick="setFilter('No wheelchair ramp',this)">Ramps</button>
+        <button class="filter-btn" onclick="setFilter('Blocked path',this)">Blocked</button>
+        <button class="filter-btn" onclick="setFilter('No shade',this)">Shade</button>
+        <button class="filter-btn" onclick="setFilter('verified',this)">Verified</button>
+      </div>
+      <div id="issues-list" style="flex:1;overflow-y:auto;padding-bottom:12px"></div>
+    </div>
+    <div class="panel" id="panel-report">
+      <div class="report-wrap">
+        <div class="rf-section">Your Info</div>
+        <div class="rf-field"><label class="rf-label">Name (optional)</label><input class="rf-input" id="r-name" placeholder="Anonymous"></div>
+        <div class="rf-section">Location</div>
+        <div class="rf-field"><label class="rf-label">Neighborhood</label>
+          <select class="rf-select" id="r-hood">
+            <option value="">Select…</option>
+            <option>Muhaisanah</option><option>Deira</option><option>Al Nahda</option><option>Bur Dubai</option>
+            <option>International City</option><option>Discovery Gardens</option><option>JVC</option>
+            <option>Al Barsha</option><option>Mirdif</option><option>Silicon Oasis</option>
+            <option>Dubai South</option><option>Al Quoz</option><option>Satwa</option><option>Karama</option>
+            <option>Business Bay</option><option>Downtown Dubai</option><option>Jumeirah</option>
+            <option>Al Rashidiya</option><option>Oud Metha</option><option>Al Garhoud</option>
+          </select>
+        </div>
+        <div class="rf-field"><label class="rf-label">Street / Landmark</label><input class="rf-input" id="r-street" placeholder="Near fish market, Al Rigga Rd…"></div>
+        <div class="rf-field">
+          <label class="rf-label">Drop Pin on Map</label>
+          <div class="map-pick-area"><div class="pick-hint" id="pick-hint">Click to drop pin</div><div id="pick-map"></div></div>
+          <div id="pin-coords" style="font-size:10px;color:var(--muted);font-family:'DM Mono',monospace;margin-top:4px;min-height:14px"></div>
+        </div>
+        <div class="rf-section">Issue</div>
+        <div class="rf-field"><label class="rf-label">Type</label>
+          <div class="type-grid">
+            <div class="type-opt sel" onclick="selType(this,'Broken sidewalk')"><div class="type-dot" style="background:#E76F51"></div>Broken sidewalk</div>
+            <div class="type-opt" onclick="selType(this,'No wheelchair ramp')"><div class="type-dot" style="background:#E9C46A"></div>No wheelchair ramp</div>
+            <div class="type-opt" onclick="selType(this,'No shade')"><div class="type-dot" style="background:#E88C30"></div>No shade</div>
+            <div class="type-opt" onclick="selType(this,'Blocked path')"><div class="type-dot" style="background:#9B59B6"></div>Blocked path</div>
+          </div>
+        </div>
+        <div class="rf-field"><label class="rf-label">Description</label><textarea class="rf-textarea" id="r-desc" placeholder="Describe the issue clearly…"></textarea></div>
+        <button class="submit-btn" onclick="submitReport()">SUBMIT REPORT</button>
+        <div class="success-banner" id="success-banner"><div class="sb-title">REPORT SUBMITTED</div><p style="font-size:11px;color:#7ab898;margin-top:4px">Your pin is live on the map. Thank you.</p></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="map-wrap">
+    <div id="map"></div>
+
+    <div class="map-overlay map-legend">
+      <div class="leg-title">ISSUE TYPES</div>
+      <div class="leg-row" onclick="toggleLayer('Broken sidewalk',this)"><div class="leg-dot" style="background:#E76F51"></div>Broken sidewalk</div>
+      <div class="leg-row" onclick="toggleLayer('No wheelchair ramp',this)"><div class="leg-dot" style="background:#E9C46A"></div>No wheelchair ramp</div>
+      <div class="leg-row" onclick="toggleLayer('No shade',this)"><div class="leg-dot" style="background:#E88C30"></div>No shade</div>
+      <div class="leg-row" onclick="toggleLayer('Blocked path',this)"><div class="leg-dot" style="background:#9B59B6"></div>Blocked path</div>
+      <div class="leg-row" onclick="toggleLayer('Accessible route',this)"><div class="leg-dot" style="background:#52B788"></div>Accessible route</div>
+      <div class="leg-row" onclick="toggleLayer('Fixed',this)"><div class="leg-dot" style="background:#60b4e8"></div>Fixed</div>
+    </div>
+    <div class="map-overlay map-controls">
+      <button class="map-btn" onclick="centerDubai()">Center Dubai</button>
+      <button class="map-btn" id="heatmap-btn" onclick="toggleHeatmap()">Heat View</button>
+    </div>
+
+    <div class="view-overlay" id="view-stats">
+      <div class="ov-inner">
+        <div class="ov-title">DASHBOARD</div>
+        <div class="ov-sub">Live community data</div>
+        <div class="stats-grid" id="stat-cards"></div>
+        <div class="chart-title">Reports by Neighborhood</div><div id="hood-chart"></div>
+        <div class="chart-title" style="margin-top:18px">Issues by Type</div><div id="type-chart"></div>
+        <div class="chart-title" style="margin-top:18px">Priority Areas</div>
+        <div id="worst-areas" style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px 14px"></div>
+      </div>
+    </div>
+
+    <div class="view-overlay" id="view-route">
+      <div class="ov-inner" style="max-width:600px">
+        <div class="ov-title">SAFE ROUTE FINDER</div>
+        <div class="ov-sub">Find the safest walking route between two neighborhoods</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">
+          <div class="rf-field"><label class="rf-label">From</label><select class="rf-select" id="from-hood"><option value="">Start…</option></select></div>
+          <div class="rf-field"><label class="rf-label">To</label><select class="rf-select" id="to-hood"><option value="">End…</option></select></div>
+        </div>
+        <button class="submit-btn" style="margin-top:0" onclick="findRoutes()">FIND ROUTES</button>
+        <div id="route-results" style="margin-top:16px"></div>
+      </div>
+    </div>
+
+    <div class="view-overlay" id="view-leaders">
+      <div class="ov-inner" style="max-width:500px">
+        <div class="ov-title">LEADERBOARD</div>
+        <div class="ov-sub">Dubai's most active pedestrian advocates</div>
+        <div id="lb-list" style="margin-top:14px"></div>
+        <div class="badge-legend">
+          <div class="badge-legend-title">BADGE SYSTEM</div>
+          <div class="badge-row"><span style="width:20px">🔍</span>Scout<span class="badge-thresh">1+ reports</span></div>
+          <div class="badge-row"><span style="width:20px">🗺️</span>Path Finder<span class="badge-thresh">10+ reports</span></div>
+          <div class="badge-row"><span style="width:20px">🛡️</span>Street Guardian<span class="badge-thresh">25+ reports</span></div>
+          <div class="badge-row"><span style="width:20px">🏆</span>Urban Hero<span class="badge-thresh">50+ reports</span></div>
+          <div class="badge-row"><span style="width:20px">⭐</span>Legend<span class="badge-thresh">100+ reports</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+<div id="notif"></div>
+
+<!-- Leaflet loaded at BOTTOM so DOM exists first -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ── DATA ──
+var SK='path_dubai_v3';
+var SEED=[
+  {id:'r001',name:'Ahmed K.',hood:'Deira',street:'Al Rigga Road near fish market',type:'Broken sidewalk',desc:'Large crack splitting the tile. No warning signs. Dangerous after dark.',lat:25.2674,lng:55.3033,status:'verified',conf:7,date:'2025-03-12'},
+  {id:'r002',name:'Priya S.',hood:'Muhaisanah',street:'Block 4 junction near mosque',type:'No wheelchair ramp',desc:'No kerb ramp. Wheelchair users forced onto road.',lat:25.3005,lng:55.3780,status:'verified',conf:5,date:'2025-03-14'},
+  {id:'r003',name:'Akhil N.',hood:'Al Nahda',street:'Near Sahara Centre entrance',type:'Broken sidewalk',desc:'Entire slab missing. Exposed rebar. Water pools inside when it rains.',lat:25.2980,lng:55.3760,status:'verified',conf:9,date:'2025-03-10'},
+  {id:'r004',name:'Sara M.',hood:'Bur Dubai',street:'Khalid Bin Walid St',type:'Blocked path',desc:'Construction fencing blocked only pedestrian route for 400m. No diversion.',lat:25.2547,lng:55.2990,status:'pending',conf:2,date:'2025-03-15'},
+  {id:'r005',name:'Ahmed K.',hood:'Muhaisanah',street:'Main Street Block 2',type:'Broken sidewalk',desc:'Repeated subsidence. Same stretch collapses every few months.',lat:25.3012,lng:55.3750,status:'verified',conf:4,date:'2025-03-09'},
+  {id:'r006',name:'Omar F.',hood:'International City',street:'Dragon Mart walkway',type:'Accessible route',desc:'Shade walkway fully repaired. Ramps on both ends.',lat:25.1673,lng:55.4126,status:'verified',conf:6,date:'2025-03-08'},
+  {id:'r007',name:'Lina K.',hood:'Discovery Gardens',street:'Nakheel Blvd near metro',type:'Broken sidewalk',desc:'Fixed by DM crew on 5 March. Good condition now.',lat:25.0427,lng:55.1364,status:'fixed',conf:3,date:'2025-03-05'},
+  {id:'r008',name:'Priya S.',hood:'Al Nahda',street:'Clock Tower roundabout',type:'No wheelchair ramp',desc:'Busy 6-lane intersection. Zero accessible crossings.',lat:25.2960,lng:55.3740,status:'pending',conf:2,date:'2025-03-13'},
+  {id:'r009',name:'Akhil N.',hood:'Muhaisanah',street:'Block 2 near school',type:'Broken sidewalk',desc:'Tiles lifted near school gate. Kids walking on road.',lat:25.3020,lng:55.3770,status:'verified',conf:5,date:'2025-03-11'},
+  {id:'r010',name:'David C.',hood:'Karama',street:'Near Karama Centre',type:'No shade',desc:'400m stretch, zero shade. Summer temps exceed 50°C.',lat:25.2388,lng:55.3080,status:'pending',conf:1,date:'2025-03-16'},
+  {id:'r011',name:'Sara M.',hood:'Satwa',street:'Al Diyafah Street',type:'Blocked path',desc:'Market stalls taken over entire pedestrian lane.',lat:25.2280,lng:55.2740,status:'pending',conf:1,date:'2025-03-14'},
+  {id:'r012',name:'Ahmed K.',hood:'Deira',street:'Gold Souk approach',type:'Broken sidewalk',desc:'Tiles shattered outside Gold Souk. Pedestrians on road.',lat:25.2697,lng:55.2990,status:'verified',conf:6,date:'2025-03-07'},
+  {id:'r013',name:'Omar F.',hood:'Al Barsha',street:'Near Al Barsha Mall',type:'No wheelchair ramp',desc:'Raised kerb on both sides. Wheelchair users cannot access.',lat:25.1089,lng:55.1997,status:'pending',conf:2,date:'2025-03-11'},
+  {id:'r014',name:'Lina K.',hood:'Karama',street:'Bank Street',type:'Broken sidewalk',desc:'Cracked rocking tiles. Has caused injuries.',lat:25.2350,lng:55.3050,status:'verified',conf:4,date:'2025-03-09'},
+];
+function load(){try{var s=localStorage.getItem(SK);return s?JSON.parse(s):JSON.parse(JSON.stringify(SEED));}catch(e){return JSON.parse(JSON.stringify(SEED));}}
+function save(r){try{localStorage.setItem(SK,JSON.stringify(r));}catch(e){}}
+var reports=load();
+var activeFilter='all',hiddenLayers={},selectedId=null;
+var reportLat=null,reportLng=null,selectedType='Broken sidewalk';
+var pickMarker=null,heatmapOn=false,heatCircles=[];
+
+// ── MAP INIT (DOM is ready because script is at bottom) ──
+var map=L.map('map',{zoomControl:false,attributionControl:false});
+map.setView([25.2048,55.2708],11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  maxZoom:19,
+  attribution:'© OpenStreetMap'
+}).addTo(map);
+L.control.zoom({position:'bottomright'}).addTo(map);
+var markerLayer=L.layerGroup().addTo(map);
+var routeLayer=L.layerGroup().addTo(map);
+
+// Pick map
+var pickMap=L.map('pick-map',{zoomControl:false,attributionControl:false});
+pickMap.setView([25.2048,55.2708],10);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(pickMap);
+pickMap.on('click',function(e){
+  reportLat=e.latlng.lat;reportLng=e.latlng.lng;
+  if(pickMarker)pickMap.removeLayer(pickMarker);
+  pickMarker=L.circleMarker([reportLat,reportLng],{radius:7,fillColor:getColor(selectedType),color:'#fff',weight:2,fillOpacity:1}).addTo(pickMap);
+  document.getElementById('pick-hint').style.display='none';
+  document.getElementById('pin-coords').textContent='Lat: '+reportLat.toFixed(5)+' · Lng: '+reportLng.toFixed(5);
+});
+
+function getColor(type,status){
+  if(status==='fixed')return'#60b4e8';
+  return{'Broken sidewalk':'#E76F51','No wheelchair ramp':'#E9C46A','No shade':'#E88C30','Blocked path':'#9B59B6','Accessible route':'#52B788'}[type]||'#888';
+}
+function makeIcon(col,sz){
+  sz=sz||12;
+  return L.divIcon({className:'',html:'<div style="width:'+sz+'px;height:'+sz+'px;border-radius:50%;background:'+col+';border:2px solid rgba(255,255,255,.6);box-shadow:0 0 8px '+col+'88;position:relative;z-index:10"></div>',iconSize:[sz,sz],iconAnchor:[sz/2,sz/2]});
+}
+
+// ── RENDER MAP PINS ──
+function renderMap(){
+  markerLayer.clearLayers();
+  reports.forEach(function(r){
+    if(!r.lat||!r.lng)return;
+    if(hiddenLayers[r.type])return;
+    if(r.status==='fixed'&&hiddenLayers['Fixed'])return;
+    var col=getColor(r.type,r.status);
+    var sz=r.status==='verified'?14:r.status==='fixed'?12:10;
+    var m=L.marker([r.lat,r.lng],{icon:makeIcon(col,sz)});
+    var bc=r.status==='verified'?'b-verified':r.status==='fixed'?'b-fixed':'b-pending';
+    var bl=r.status==='verified'?'Verified':r.status==='fixed'?'Fixed':'Pending';
+    m.bindPopup(
+      '<div class="popup-type">'+r.type+'</div>'+
+      '<div class="popup-loc">'+r.hood+(r.street?' · '+r.street:'')+'</div>'+
+      '<div class="popup-desc">'+r.desc+'</div>'+
+      '<div class="popup-foot"><span class="popup-badge '+bc+'">'+bl+'</span><span>'+r.conf+' confirms · '+r.date+'</span></div>'+
+      '<button class="popup-confirm" onclick="confirmIssue(\''+r.id+'\')">+ Confirm this issue</button>'
+    );
+    m.on('click',function(){selectIssue(r.id);});
+    markerLayer.addLayer(m);
+  });
+}
+
+// ── ISSUES LIST ──
+function renderIssues(){
+  var f=reports.filter(function(r){
+    if(activeFilter==='all')return true;
+    if(activeFilter==='verified')return r.status==='verified';
+    return r.type===activeFilter;
+  });
+  document.getElementById('issues-count').textContent=f.length+' shown · '+reports.length+' total';
+  if(!f.length){document.getElementById('issues-list').innerHTML='<div class="empty-state"><div style="font-size:28px;opacity:.3">🗺</div><div style="font-size:12px;margin-top:6px">No issues match this filter</div></div>';return;}
+  document.getElementById('issues-list').innerHTML=f.map(function(r){
+    var col=getColor(r.type,r.status);
+    var bc=r.status==='verified'?'b-verified':r.status==='fixed'?'b-fixed':'b-pending';
+    var bl=r.status==='verified'?'✓ Verified':r.status==='fixed'?'Fixed':'Pending';
+    return'<div class="issue-card'+(selectedId===r.id?' selected':'')+'" id="ic-'+r.id+'" onclick="selectIssue(\''+r.id+'\')" style="border-left-color:'+col+'">'+
+      '<div class="ic-top"><div class="ic-type">'+r.type+'</div><span class="ic-badge '+bc+'">'+bl+'</span></div>'+
+      '<div class="ic-loc">📍 '+r.hood+(r.street?' · '+r.street:'')+'</div>'+
+      '<div class="ic-desc">'+r.desc+'</div>'+
+      '<div class="ic-foot"><span class="ic-date">'+r.date+'</span><span class="confirm-count"><span>'+r.conf+'</span> confirms</span></div>'+
+      '<div class="ic-actions">'+
+        '<button class="ic-btn" onclick="event.stopPropagation();confirmIssue(\''+r.id+'\')">+ Confirm</button>'+
+        (r.lat&&r.lng?'<button class="ic-btn primary" onclick="event.stopPropagation();flyTo(\''+r.id+'\')">View on map</button>':'')+
+      '</div></div>';
+  }).join('');
+}
+function selectIssue(id){
+  selectedId=id;renderIssues();
+  var el=document.getElementById('ic-'+id);
+  if(el)el.scrollIntoView({behavior:'smooth',block:'nearest'});
+  var r=reports.find(function(x){return x.id===id;});
+  if(r&&r.lat&&r.lng)map.flyTo([r.lat,r.lng],15,{duration:1});
+}
+function flyTo(id){
+  var r=reports.find(function(x){return x.id===id;});
+  if(r&&r.lat&&r.lng){map.flyTo([r.lat,r.lng],16,{duration:1.2});setView('map');}
+}
+function confirmIssue(id){
+  var r=reports.find(function(x){return x.id===id;});if(!r)return;
+  r.conf++;
+  if(r.conf>=3&&r.status==='pending'){r.status='verified';notify('Community verified!','success');}
+  else{notify('Confirmation added ('+r.conf+')','info');}
+  save(reports);renderIssues();renderMap();updateTopbar();
+}
+function setFilter(f,btn){
+  activeFilter=f;
+  document.querySelectorAll('.filter-btn').forEach(function(b){b.classList.remove('active')});
+  btn.classList.add('active');renderIssues();
+}
+function toggleLayer(type,el){
+  hiddenLayers[type]=!hiddenLayers[type];
+  el.classList.toggle('faded',!!hiddenLayers[type]);renderMap();
+}
+
+// ── REPORT ──
+function selType(el,type){
+  document.querySelectorAll('.type-opt').forEach(function(o){o.classList.remove('sel')});
+  el.classList.add('sel');selectedType=type;
+  if(pickMarker)pickMarker.setStyle({fillColor:getColor(type)});
+}
+function submitReport(){
+  var hood=document.getElementById('r-hood').value;
+  var street=document.getElementById('r-street').value.trim();
+  var desc=document.getElementById('r-desc').value.trim();
+  if(!hood){notify('Select a neighborhood','info');return;}
+  if(!street){notify('Enter a street/landmark','info');return;}
+  if(desc.length<10){notify('Add a longer description','info');return;}
+  var name=document.getElementById('r-name').value.trim()||'Anonymous';
+  var now=new Date();
+  var rep={id:'r'+Date.now(),name:name,hood:hood,street:street,type:selectedType,desc:desc,
+    lat:reportLat,lng:reportLng,status:'pending',conf:0,
+    date:now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0')};
+  reports.unshift(rep);save(reports);
+  renderIssues();renderMap();updateTopbar();renderLeaderboard();
+  document.getElementById('success-banner').classList.add('show');
+  ['r-name','r-street','r-desc'].forEach(function(id){document.getElementById(id).value='';});
+  document.getElementById('r-hood').value='';
+  reportLat=null;reportLng=null;
+  if(pickMarker){pickMap.removeLayer(pickMarker);pickMarker=null;}
+  document.getElementById('pick-hint').style.display='block';
+  document.getElementById('pin-coords').textContent='';
+  notify('Report live on map!','success');
+  setTimeout(function(){document.getElementById('success-banner').classList.remove('show');},4000);
+  if(rep.lat&&rep.lng)setTimeout(function(){setView('map');map.flyTo([rep.lat,rep.lng],15);},1200);
+}
+
+// ── TOPBAR ──
+function updateTopbar(){
+  document.getElementById('t-total').textContent=reports.length;
+  document.getElementById('t-verified').textContent=reports.filter(function(r){return r.status==='verified';}).length;
+  document.getElementById('t-fixed').textContent=reports.filter(function(r){return r.status==='fixed';}).length;
+}
+
+// ── STATS ──
+function buildStatsDash(){
+  var total=reports.length,verified=0,fixed=0,pending=0,hoods={},types={};
+  reports.forEach(function(r){
+    if(r.status==='verified')verified++;else if(r.status==='fixed')fixed++;else pending++;
+    hoods[r.hood]=(hoods[r.hood]||0)+1;types[r.type]=(types[r.type]||0)+1;
+  });
+  document.getElementById('stat-cards').innerHTML=[
+    [total,'Total Reports'],[verified,'Verified'],[fixed,'Fixed'],
+    [pending,'Pending'],[Object.keys(hoods).length,'Neighborhoods'],[reports.filter(function(r){return r.conf>=5;}).length,'High Priority']
+  ].map(function(s){return'<div class="stat-card"><div class="stat-n">'+s[0]+'</div><div class="stat-l">'+s[1]+'</div></div>';}).join('');
+  var ha=Object.entries(hoods).sort(function(a,b){return b[1]-a[1];}).slice(0,8);
+  var mh=ha[0]?ha[0][1]:1;
+  document.getElementById('hood-chart').innerHTML=ha.map(function(h){return'<div class="bar-row"><div class="bar-label">'+h[0]+'</div><div class="bar-wrap"><div class="bar-fill" style="width:'+Math.round(h[1]/mh*100)+'%;background:var(--teal)"></div></div><div class="bar-val">'+h[1]+'</div></div>';}).join('');
+  var tc={'Broken sidewalk':'#E76F51','No wheelchair ramp':'#E9C46A','No shade':'#E88C30','Blocked path':'#9B59B6','Accessible route':'#52B788'};
+  var ta=Object.entries(types).sort(function(a,b){return b[1]-a[1];});var mt=ta[0]?ta[0][1]:1;
+  document.getElementById('type-chart').innerHTML=ta.map(function(t){return'<div class="bar-row"><div class="bar-label">'+t[0]+'</div><div class="bar-wrap"><div class="bar-fill" style="width:'+Math.round(t[1]/mt*100)+'%;background:'+(tc[t[0]]||'var(--teal)')+'"></div></div><div class="bar-val">'+t[1]+'</div></div>';}).join('');
+  document.getElementById('worst-areas').innerHTML=ha.slice(0,5).map(function(h,i){
+    var active=reports.filter(function(r){return r.hood===h[0]&&r.status!=='fixed';}).length;
+    var sv=active>8?'b-verified':active>4?'b-pending':'b-fixed';var sl=active>8?'Critical':active>4?'High':'Moderate';
+    return'<div class="trend-row"><span style="font-family:\'Bebas Neue\',sans-serif;font-size:16px;color:var(--muted);width:24px">'+(i+1)+'</span><span class="trend-hood">'+h[0]+'</span><span class="trend-badge '+sv+'">'+sl+'</span><span class="trend-n">'+h[1]+'</span></div>';
+  }).join('');
+}
+
+// ── LEADERBOARD ──
+function getBadge(n){return n>=100?'⭐ Legend':n>=50?'🏆 Urban Hero':n>=25?'🛡️ Street Guardian':n>=10?'🗺️ Path Finder':'🔍 Scout';}
+function renderLeaderboard(){
+  var counts={};
+  reports.forEach(function(r){if(r.name&&r.name!=='Anonymous')counts[r.name]=(counts[r.name]||0)+1;});
+  var arr=Object.entries(counts).sort(function(a,b){return b[1]-a[1];}).slice(0,10);
+  var rc=['#F4C542','#B0B8C1','#CD7F32'];var rb=['rgba(244,197,66,.1)','rgba(176,184,193,.08)','rgba(205,127,50,.1)'];
+  document.getElementById('lb-list').innerHTML=arr.length?arr.map(function(e,i){
+    var init=e[0].split(' ').map(function(w){return w[0]||'';}).join('').toUpperCase().slice(0,2);
+    return'<div class="lb-row"><div class="lb-rank" style="color:'+(rc[i]||'var(--muted)')+'">'+(i+1)+'</div><div class="lb-avatar" style="background:'+(rb[i]||'var(--surface3)')+';color:'+(rc[i]||'var(--teal)')+'">'+init+'</div><div class="lb-info"><div class="lb-name">'+e[0]+'</div><div class="lb-badge-text">'+getBadge(e[1])+'</div></div><div class="lb-count">'+e[1]+'<small>reports</small></div></div>';
+  }).join(''):'<div class="empty-state"><div style="font-size:12px">Submit reports with your name to appear here</div></div>';
+}
+
+// ── ROUTES ──
+var HOODS=[
+  {name:'Muhaisanah',lat:25.301,lng:55.375},{name:'Deira',lat:25.267,lng:55.303},
+  {name:'Al Nahda',lat:25.298,lng:55.376},{name:'Bur Dubai',lat:25.255,lng:55.299},
+  {name:'International City',lat:25.167,lng:55.413},{name:'Discovery Gardens',lat:25.043,lng:55.136},
+  {name:'JVC',lat:25.059,lng:55.210},{name:'Al Barsha',lat:25.097,lng:55.197},
+  {name:'Mirdif',lat:25.218,lng:55.423},{name:'Silicon Oasis',lat:25.119,lng:55.381},
+  {name:'Al Quoz',lat:25.144,lng:55.228},{name:'Satwa',lat:25.228,lng:55.274},
+  {name:'Karama',lat:25.239,lng:55.308},{name:'Downtown Dubai',lat:25.197,lng:55.274},
+  {name:'Jumeirah',lat:25.207,lng:55.237},
+];
+(function(){
+  var opts=HOODS.map(function(n){return'<option>'+n.name+'</option>';}).join('');
+  document.getElementById('from-hood').innerHTML='<option value="">Start…</option>'+opts;
+  document.getElementById('to-hood').innerHTML='<option value="">End…</option>'+opts;
+})();
+function findRoutes(){
+  var from=document.getElementById('from-hood').value,to=document.getElementById('to-hood').value;
+  if(!from||!to){notify('Select start and end','info');return;}
+  if(from===to){notify('Must be different neighborhoods','info');return;}
+  var ib={};reports.forEach(function(r){if(r.status!=='fixed')ib[r.hood]=(ib[r.hood]||0)+1;});
+  var fn=HOODS.find(function(n){return n.name===from;}),tn=HOODS.find(function(n){return n.name===to;});
+  var dist=Math.round(Math.sqrt(Math.pow((fn.lat-tn.lat)*111,2)+Math.pow((fn.lng-tn.lng)*111,2))*10)/10;
+  var fi=ib[from]||0,ti=ib[to]||0;
+  routeLayer.clearLayers();
+  var mid1lat=(fn.lat*2+tn.lat)/3+(Math.random()-.5)*.02,mid1lng=(fn.lng*2+tn.lng)/3+(Math.random()-.5)*.02;
+  L.polyline([[fn.lat,fn.lng],[mid1lat,mid1lng],[tn.lat,tn.lng]],{color:'#52B788',weight:4,opacity:.8,dashArray:'10,5'}).addTo(routeLayer);
+  L.circleMarker([fn.lat,fn.lng],{radius:8,fillColor:'var(--teal)',color:'#fff',weight:2,fillOpacity:1}).bindTooltip(from).addTo(routeLayer);
+  L.circleMarker([tn.lat,tn.lng],{radius:8,fillColor:'#52B788',color:'#fff',weight:2,fillOpacity:1}).bindTooltip(to).addTo(routeLayer);
+  map.fitBounds([[fn.lat,fn.lng],[tn.lat,tn.lng]],{padding:[60,60]});
+  var routes=[
+    {label:'Route A',tag:'Safest',tc:'var(--green)',issues:Math.min(fi,ti),shade:72,time:Math.round(dist/0.075)+2,col:'#52B788',best:true},
+    {label:'Route B',tag:'Balanced',tc:'var(--teal)',issues:Math.round((fi+ti)/2),shade:48,time:Math.round(dist/0.083),col:'var(--teal)',best:false},
+    {label:'Route C',tag:'Fastest',tc:'#E76F51',issues:fi+ti+1,shade:20,time:Math.max(1,Math.round(dist/0.09)-1),col:'#E76F51',best:false},
+  ];
+  document.getElementById('route-results').innerHTML='<div style="font-size:11px;color:var(--muted);margin-bottom:10px;font-family:\'DM Mono\',monospace">~'+dist+'km · Based on '+reports.filter(function(r){return r.status!=='fixed';}).length+' active reports</div>'+
+  routes.map(function(r){return'<div class="route-card" style="border-color:'+(r.best?'var(--green)':'var(--border)')+'">'+
+    '<div class="route-header"><span class="route-label" style="color:'+r.col+'">'+r.label+'</span><span class="route-tag" style="background:rgba(0,0,0,.3);color:'+r.tc+'">'+r.tag+'</span>'+(r.best?'<span style="font-size:9px;color:var(--green);font-family:\'DM Mono\',monospace;margin-left:auto">RECOMMENDED</span>':'')+
+    '</div><div class="route-metrics">'+
+      '<div class="route-metric"><div class="rm-val" style="color:'+r.col+'">'+r.issues+'</div><div class="rm-label">Issues</div></div>'+
+      '<div class="route-metric"><div class="rm-val">'+r.shade+'%</div><div class="rm-label">Shade</div></div>'+
+      '<div class="route-metric"><div class="rm-val">'+r.time+'</div><div class="rm-label">Min</div></div>'+
+    '</div>'+(r.best?'<button class="submit-btn" style="margin-top:10px;font-size:14px;padding:8px" onclick="setView(\'map\')">VIEW ON MAP</button>':'')+
+  '</div>';}).join('');
+}
+
+// ── HEATMAP ──
+function toggleHeatmap(){
+  heatmapOn=!heatmapOn;
+  document.getElementById('heatmap-btn').classList.toggle('active',heatmapOn);
+  heatCircles.forEach(function(c){markerLayer.removeLayer(c);});heatCircles=[];
+  if(heatmapOn){
+    var hc={};reports.forEach(function(r){if(r.status!=='fixed')hc[r.hood]=(hc[r.hood]||0)+1;});
+    HOODS.forEach(function(n){var cnt=hc[n.name]||0;if(cnt>0){var c=L.circle([n.lat,n.lng],{radius:Math.min(cnt*150,900),fillColor:'#E76F51',color:'transparent',fillOpacity:Math.min(.08+cnt*.03,.5)});markerLayer.addLayer(c);heatCircles.push(c);}});
+  }
+  renderMap();
+}
+
+// ── VIEW MANAGEMENT ──
+function setView(v){
+  ['stats','route','leaders'].forEach(function(n){document.getElementById('view-'+n).style.display=n===v?'block':'none';});
+  document.querySelectorAll('.nav-tab').forEach(function(b,i){b.classList.toggle('active',['map','stats','route','leaders'][i]===v);});
+  if(v==='map'){map.invalidateSize();}
+  if(v==='stats')buildStatsDash();
+  if(v==='leaders')renderLeaderboard();
+}
+function setPanel(name,el){
+  document.getElementById('panel-issues').classList.toggle('active',name==='issues');
+  document.getElementById('panel-report').classList.toggle('active',name==='report');
+  document.querySelectorAll('.stab').forEach(function(b){b.classList.remove('active')});
+  el.classList.add('active');
+  if(name==='report')setTimeout(function(){pickMap.invalidateSize();},150);
+}
+function centerDubai(){map.flyTo([25.2048,55.2708],11,{duration:1.2});}
+
+// ── NOTIFY ──
+function notify(msg,type){
+  var el=document.createElement('div');el.className='notif-item '+(type||'info');el.textContent=msg;
+  document.getElementById('notif').appendChild(el);
+  setTimeout(function(){el.style.animation='fadeOut .3s ease forwards';setTimeout(function(){el.remove();},300);},2800);
+}
+
+// ── INIT ──
+renderMap();
+renderIssues();
+updateTopbar();
+// Force map to render correctly
+window.addEventListener('load',function(){
+  setTimeout(function(){map.invalidateSize();},200);
+  setTimeout(function(){map.invalidateSize();},600);
+});
+</script>
+</body>
+</html>
